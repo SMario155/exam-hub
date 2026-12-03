@@ -1,4 +1,4 @@
-﻿const CACHE_NAME = 'unitn-exam-hub-v1';
+﻿const CACHE_NAME = 'unitn-exam-hub-v2';
 const ASSETS = ['./', './index.html', './style.css', './app.js', './manifest.json'];
 
 self.addEventListener('install', e => {

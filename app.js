@@ -154,17 +154,29 @@ function renderHeroAndExams() {
   if (!state.exams.length) return;
   const sorted = [...state.exams].sort((a, b) => a.scritto.localeCompare(b.scritto));
   const next = sorted.find(e => daysUntil(e.scritto) >= 0) || sorted[0];
-  const dLeft = daysUntil(next.scritto);
+  const dLeft = Math.max(0, daysUntil(next.scritto));
+  const meta = SUBJECT_META[next.materia] || { color: "#38bdf8" };
+  const weeks = Math.floor(dLeft / 7);
+  const remDays = dLeft % 7;
+  const breakdown = weeks > 0 ? `${weeks} sett. e ${remDays} gg` : `${dLeft} giorni`;
 
-  document.getElementById("hero-countdown").innerHTML = `
-    <div>
-      <div class="hero-label">Prossimo Scritto</div>
-      <div class="hero-title">${next.materia}</div>
-      <div class="hero-sub">${next.appello} • ${formatItDate(next.scritto)}</div>
+  const heroEl = document.getElementById("hero-countdown");
+  heroEl.style.setProperty("--accent", meta.color);
+  heroEl.innerHTML = `
+    <div class="hero-top">
+      <div>
+        <span class="hero-badge">Prossimo Scritto • ${next.appello}</span>
+        <div class="hero-title">${next.materia}</div>
+        <div class="hero-sub">Data prova: <strong>${formatItDate(next.scritto)}</strong></div>
+      </div>
+      <div class="hero-counter">
+        <strong>${dLeft}</strong>
+        <span>${dLeft === 1 ? "giorno" : "giorni"}</span>
+      </div>
     </div>
-    <div class="hero-days">
-      <strong>${dLeft >= 0 ? dLeft : 0}</strong>
-      <span>giorni</span>
+    <div class="hero-footer">
+      <span>Tempo rimanente</span>
+      <strong>${breakdown}</strong>
     </div>
   `;
 
