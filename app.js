@@ -146,8 +146,28 @@ function daysUntil(dateStr) {
 
 function formatItDate(dateStr) {
   if (!dateStr) return "-";
-  const [y, m, d] = dateStr.split("-");
-  return `${d}/${m}/${y}`;
+  const s = String(dateStr).trim();
+
+  // Converte YYYY-MM-DD in un oggetto Date locale evitando sfasamenti di fuso orario
+  let parsed;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) {
+    const [y, m, d] = s.split("-").map(Number);
+    parsed = new Date(y, m - 1, d);
+  } else {
+    parsed = new Date(s);
+  }
+
+  if (!isNaN(parsed.getTime())) {
+    const giorno = parsed.toLocaleDateString("it-IT", { weekday: "short" });
+    const data = parsed.toLocaleDateString("it-IT", {
+      day: "2-digit",
+      month: "2-digit",
+      year: "numeric"
+    });
+    return `${giorno.charAt(0).toUpperCase() + giorno.slice(1)} ${data}`;
+  }
+
+  return s;
 }
 
 function renderHeroAndExams() {
