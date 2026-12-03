@@ -1,4 +1,4 @@
-﻿const CACHE_NAME = 'unitn-exam-hub-v3';
+﻿const CACHE_NAME = 'unitn-exam-hub-v4';
 const ASSETS = ['./', './index.html', './style.css', './app.js', './manifest.json'];
 
 self.addEventListener('install', e => {
@@ -15,9 +15,16 @@ self.addEventListener('activate', e => {
   self.clients.claim();
 });
 
+// Network-First: prende sempre la versione più recente da GitHub se online
 self.addEventListener('fetch', e => {
   if (e.request.url.includes('script.google.com')) return;
   e.respondWith(
-    caches.match(e.request).then(cached => cached || fetch(e.request))
+    fetch(e.request)
+      .then(res => {
+        const clone = res.clone();
+        caches.open(CACHE_NAME).then(c => c.put(e.request, clone));
+        return res;
+      })
+      .catch(() => caches.match(e.request))
   );
 });
