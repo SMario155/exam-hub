@@ -1,0 +1,323 @@
+﻿const API_URL = "https://script.google.com/macros/s/AKfycbx0hdiVyeOfhWWT2Q9YZWnYgaG9jdcebVosZIuqf5me0x7vf5ufFvrLO-ktUYwvsM6L3Q/exec";
+const SECRET_TOKEN = "unitn_mario_2027";
+const STORAGE_KEY = "unitn_exam_hub_cache_v1";
+
+let state = {
+  exams: [],
+  allDates: [],
+  syllabus: {},
+  currentMonth: "2026-11", // Dicembre 2026 (mesi JS 0-indexed: 11 = Dicembre)
+  activeSubject: "Geometria I"
+};
+
+const SUBJECT_META = {
+  "Geometria I": { cls: "geo", color: "#38bdf8", short: "Geometria" },
+  "Fisica Generale I": { cls: "fis", color: "#f59e0b", short: "Fisica I" },
+  "Analisi Matematica I": { cls: "ana", color: "#a855f7", short: "Analisi I" }
+};
+
+document.addEventListener("DOMContentLoaded", () => {
+  if ("serviceWorker" in navigator) {
+    navigator.serviceWorker.register("./sw.js").catch(() => {});
+  }
+
+  loadFromCache();
+  setupListeners();
+  fetchLiveData();
+});
+
+function setupListeners() {
+  document.getElementById("refresh-btn").addEventListener("click", fetchLiveData);
+
+  document.querySelectorAll(".nav-btn").forEach(btn => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll(".nav-btn, .tab-view").forEach(el => el.classList.remove("active"));
+      btn.classList.add("active");
+      document.getElementById(btn.dataset.target).classList.add("active");
+    });
+  });
+
+  document.querySelectorAll(".month-btn").forEach(btn => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll(".month-btn").forEach(b => b.classList.remove("active"));
+      btn.classList.add("active");
+      state.currentMonth = btn.dataset.month;
+      renderCalendar();
+    });
+  });
+
+  document.querySelectorAll("#subject-filters .pill").forEach(btn => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll("#subject-filters .pill").forEach(b => b.classList.remove("active"));
+      btn.classList.add("active");
+      state.activeSubject = btn.dataset.subj;
+      renderChecklist();
+    });
+  });
+}
+
+function setStatus(text, type = "") {
+  const el = document.getElementById("sync-status");
+  el.textContent = text;
+  el.className = "status-text " + type;
+}
+
+function loadFromCache() {
+  const raw = localStorage.getItem(STORAGE_KEY);
+  if (!raw) return;
+  try {
+    const parsed = JSON.parse(raw);
+    state.exams = parsed.exams || [];
+    state.allDates = parsed.allDates || [];
+    state.syllabus = parsed.syllabus || {};
+    renderAll();
+    setStatus("Dati da cache locale", "");
+  } catch (e) {}
+}
+
+async function fetchLiveData() {
+  const btn = document.getElementById("refresh-btn");
+  btn.classList.add("spin");
+  setStatus("Sincronizzazione con Google Sheets...", "syncing");
+
+  try {
+    const res = await fetch(`${API_URL}?token=${encodeURIComponent(SECRET_TOKEN)}`);
+    const data = await res.json();
+    if (data.error) throw new Error(data.error);
+
+    state.exams = data.exams;
+    state.allDates = data.allDates;
+    state.syllabus = data.syllabus;
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+
+    renderAll();
+    const now = new Date().toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" });
+    setStatus(`Sincronizzato alle ${now}`, "ok");
+  } catch (err) {
+    setStatus("Offline (mostro ultima cache)", "");
+  } finally {
+    btn.classList.remove("spin");
+  }
+}
+
+async function toggleTopic(subject, row, col, newState) {
+  // Aggiornamento ottimistico immediato nella UI
+  const item = (state.syllabus[subject] || []).find(t => t.row === row && t.col === col);
+  if (!item) return;
+  item.done = newState;
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  renderProgress();
+  renderChecklist();
+  setStatus("Salvataggio su Google Sheets...", "syncing");
+
+  try {
+    const res = await fetch(API_URL, {
+      method: "POST",
+      body: JSON.stringify({ token: SECRET_TOKEN, row, col, done: newState })
+    });
+    const data = await res.json();
+    if (data.error) throw new Error(data.error);
+    const now = new Date().toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" });
+    setStatus(`Salvato sul foglio alle ${now}`, "ok");
+  } catch (err) {
+    // Ripristina in caso di errore di rete
+    item.done = !newState;
+    renderProgress();
+    renderChecklist();
+    setStatus("Errore salvataggio: controlla connessione", "");
+  }
+}
+
+function renderAll() {
+  renderHeroAndExams();
+  renderCalendar();
+  renderProgress();
+  renderChecklist();
+  renderAllDates();
+}
+
+function daysUntil(dateStr) {
+  if (!dateStr) return null;
+  const target = new Date(dateStr + "T00:00:00");
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  return Math.ceil((target - today) / (1000 * 60 * 60 * 24));
+}
+
+function formatItDate(dateStr) {
+  if (!dateStr) return "-";
+  const [y, m, d] = dateStr.split("-");
+  return `${d}/${m}/${y}`;
+}
+
+function renderHeroAndExams() {
+  if (!state.exams.length) return;
+  const sorted = [...state.exams].sort((a, b) => a.scritto.localeCompare(b.scritto));
+  const next = sorted.find(e => daysUntil(e.scritto) >= 0) || sorted[0];
+  const dLeft = daysUntil(next.scritto);
+
+  document.getElementById("hero-countdown").innerHTML = `
+    <div>
+      <div class="hero-label">Prossimo Scritto</div>
+      <div class="hero-title">${next.materia}</div>
+      <div class="hero-sub">${next.appello} • ${formatItDate(next.scritto)}</div>
+    </div>
+    <div class="hero-days">
+      <strong>${dLeft >= 0 ? dLeft : 0}</strong>
+      <span>giorni</span>
+    </div>
+  `;
+
+  document.getElementById("exams-list").innerHTML = sorted.map(ex => {
+    const meta = SUBJECT_META[ex.materia] || { cls: "geo" };
+    const left = daysUntil(ex.scritto);
+    const oraleHtml = ex.note.toLowerCase().includes("solo scritto")
+      ? `<span>Orale: <em>Non previsto</em></span>`
+      : `<span>Orale: <strong>${formatItDate(ex.orale)}</strong></span>`;
+
+    return `
+      <div class="exam-card ${meta.cls}">
+        <div class="exam-top">
+          <span class="exam-name">${ex.materia}</span>
+          <span class="badge">-${left} gg</span>
+        </div>
+        <div class="exam-dates">
+          <span>Scritto: <strong>${formatItDate(ex.scritto)}</strong></span>
+          ${oraleHtml}
+        </div>
+        ${ex.note ? `<div class="exam-note">${ex.note}</div>` : ""}
+      </div>
+    `;
+  }).join("");
+}
+
+function renderCalendar() {
+  const [yearStr, monthStr] = state.currentMonth.split("-");
+  const year = Number(yearStr);
+  const month = Number(monthStr);
+  const firstDay = new Date(year, month, 1);
+  const daysInMonth = new Date(year, month + 1, 0).getDate();
+  const startOffset = (firstDay.getDay() + 6) % 7; // Lunedì = 0
+
+  // Mappa eventi per giorno
+  const eventsMap = {};
+  state.exams.forEach(ex => {
+    const meta = SUBJECT_META[ex.materia] || { cls: "geo" };
+    if (ex.scritto) {
+      eventsMap[ex.scritto] = eventsMap[ex.scritto] || [];
+      eventsMap[ex.scritto].push({ cls: meta.cls, label: `Scritto ${ex.materia}` });
+    }
+    if (ex.orale && !ex.note.toLowerCase().includes("solo scritto")) {
+      eventsMap[ex.orale] = eventsMap[ex.orale] || [];
+      eventsMap[ex.orale].push({ cls: meta.cls, label: `Orale ${ex.materia}` });
+    }
+  });
+
+  const todayStr = new Date().toISOString().slice(0, 10);
+  let html = "";
+  for (let i = 0; i < startOffset; i++) html += `<div class="day-cell empty"></div>`;
+
+  for (let d = 1; d <= daysInMonth; d++) {
+    const iso = `${year}-${String(month + 1).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+    const evs = eventsMap[iso] || [];
+    const dots = evs.map(e => `<i class="dot ${e.cls}"></i>`).join("");
+    const classes = ["day-cell"];
+    if (iso === todayStr) classes.push("today");
+    if (evs.length) classes.push("has-exam");
+
+    html += `
+      <div class="${classes.join(" ")}" data-date="${iso}">
+        <span>${d}</span>
+        <div class="dots-row">${dots}</div>
+      </div>
+    `;
+  }
+
+  const grid = document.getElementById("calendar-grid");
+  grid.innerHTML = html;
+
+  grid.querySelectorAll(".day-cell[data-date]").forEach(cell => {
+    cell.addEventListener("click", () => {
+      grid.querySelectorAll(".day-cell").forEach(c => c.classList.remove("selected"));
+      cell.classList.add("selected");
+      const iso = cell.dataset.date;
+      const evs = eventsMap[iso] || [];
+      const inspector = document.getElementById("day-inspector");
+      inspector.classList.remove("hidden");
+      inspector.innerHTML = evs.length
+        ? `<strong>${formatItDate(iso)}:</strong> ${evs.map(e => e.label).join(" • ")}`
+        : `<strong>${formatItDate(iso)}:</strong> Nessun appello in questa data.`;
+    });
+  });
+}
+
+function renderProgress() {
+  const container = document.getElementById("progress-overview");
+  container.innerHTML = Object.keys(SUBJECT_META).map(subj => {
+    const items = state.syllabus[subj] || [];
+    const done = items.filter(i => i.done).length;
+    const pct = items.length ? Math.round((done / items.length) * 100) : 0;
+    const meta = SUBJECT_META[subj];
+
+    return `
+      <div class="prog-box">
+        <span>${meta.short}</span>
+        <strong>${pct}%</strong>
+        <div class="bar-bg">
+          <div class="bar-fill" style="width:${pct}%; background:${meta.color}"></div>
+        </div>
+      </div>
+    `;
+  }).join("");
+}
+
+function renderChecklist() {
+  const items = state.syllabus[state.activeSubject] || [];
+  const container = document.getElementById("checklist-container");
+
+  // Raggruppa per settimana di scadenza
+  const grouped = {};
+  items.forEach(item => {
+    const w = item.week || "Altro";
+    grouped[w] = grouped[w] || [];
+    grouped[w].push(item);
+  });
+
+  container.innerHTML = Object.entries(grouped).map(([week, list]) => {
+    const rowsHtml = list.map(item => {
+      const isMissing = item.topic.startsWith("[Materiale mancante]");
+      const cleanText = item.topic.replace("[Materiale mancante]", "").trim();
+      return `
+        <div class="topic-item ${item.done ? "done" : ""}" onclick="toggleTopic('${state.activeSubject}', ${item.row}, '${item.col}', ${!item.done})">
+          <div class="checkbox">${item.done ? "✓" : ""}</div>
+          <div>
+            ${isMissing ? `<span class="tag-missing">Materiale mancante</span><br>` : ""}
+            <span class="topic-text">${cleanText}</span>
+          </div>
+        </div>
+      `;
+    }).join("");
+
+    return `<div class="week-group-title">Settimana ${week}</div>${rowsHtml}`;
+  }).join("");
+}
+
+function renderAllDates() {
+  const container = document.getElementById("all-dates-container");
+  container.innerHTML = state.allDates.map((d, idx) => {
+    const meta = SUBJECT_META[d.materia] || { cls: "geo" };
+    const isPhysics = d.materia === "Fisica Generale I";
+    return `
+      <div class="exam-card ${meta.cls}">
+        <div class="exam-top">
+          <span class="exam-name">${d.materia}</span>
+          <span class="badge">${idx % 2 === 0 ? "1° Appello" : "2° Appello"}</span>
+        </div>
+        <div class="exam-dates">
+          <span>Scritto: <strong>${formatItDate(d.scritto)}</strong></span>
+          <span>${isPhysics ? "Orale: <em>Solo scritto</em>" : `Orale: <strong>${formatItDate(d.orale)}</strong>`}</span>
+        </div>
+      </div>
+    `;
+  }).join("");
+}

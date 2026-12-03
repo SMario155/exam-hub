@@ -1,0 +1,89 @@
+﻿<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#0b0f19" />
+  <title>UniTN Exam Hub</title>
+  <link rel="manifest" href="manifest.json" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div>
+      <h1>Sessione Invernale</h1>
+      <p id="sync-status" class="status-text">Sincronizzazione...</p>
+    </div>
+    <button id="refresh-btn" class="icon-btn" aria-label="Aggiorna">↻</button>
+  </header>
+
+  <main id="app-content">
+    <!-- TAB 1: CALENDARIO & OVERVIEW -->
+    <section id="tab-calendar" class="tab-view active">
+      <div id="hero-countdown" class="hero-card"></div>
+
+      <div class="section-header">
+        <h2>Calendario Sessione</h2>
+        <div class="month-switcher">
+          <button class="month-btn active" data-month="2026-11">Dic</button>
+          <button class="month-btn" data-month="2027-0">Gen</button>
+          <button class="month-btn" data-month="2027-1">Feb</button>
+        </div>
+      </div>
+
+      <div class="calendar-card">
+        <div class="weekdays">
+          <span>Lun</span><span>Mar</span><span>Mer</span><span>Gio</span><span>Ven</span><span>Sab</span><span>Dom</span>
+        </div>
+        <div id="calendar-grid" class="days-grid"></div>
+        <div class="legend">
+          <span><i class="dot geo"></i>Geometria</span>
+          <span><i class="dot fis"></i>Fisica</span>
+          <span><i class="dot ana"></i>Analisi</span>
+        </div>
+      </div>
+
+      <div id="day-inspector" class="inspector-card hidden"></div>
+
+      <h2 class="sub-title">Esami Pianificati</h2>
+      <div id="exams-list" class="cards-stack"></div>
+    </section>
+
+    <!-- TAB 2: PIANO DI STUDIO (CHECKLIST BIDIREZIONALE) -->
+    <section id="tab-study" class="tab-view">
+      <div id="progress-overview" class="progress-grid"></div>
+
+      <div class="filter-pills" id="subject-filters">
+        <button class="pill active" data-subj="Geometria I">Geometria I</button>
+        <button class="pill" data-subj="Fisica Generale I">Fisica I</button>
+        <button class="pill" data-subj="Analisi Matematica I">Analisi I</button>
+      </div>
+
+      <div id="checklist-container" class="checklist-stack"></div>
+    </section>
+
+    <!-- TAB 3: TUTTI GLI APPELLI -->
+    <section id="tab-dates" class="tab-view">
+      <h2 class="sub-title">Calendario Completo Appelli</h2>
+      <div id="all-dates-container" class="cards-stack"></div>
+    </section>
+  </main>
+
+  <nav class="bottom-nav">
+    <button class="nav-btn active" data-target="tab-calendar">
+      <span class="nav-icon">📅</span>
+      <span>Calendario</span>
+    </button>
+    <button class="nav-btn" data-target="tab-study">
+      <span class="nav-icon">✓</span>
+      <span>Piano Studio</span>
+    </button>
+    <button class="nav-btn" data-target="tab-dates">
+      <span class="nav-icon">📋</span>
+      <span>Appelli</span>
+    </button>
+  </nav>
+
+  <script src="app.js"></script>
+</body>
+</html>
