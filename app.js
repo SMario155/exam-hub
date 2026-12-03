@@ -1,6 +1,6 @@
 ﻿const API_URL = "https://script.google.com/macros/s/AKfycbx0hdiVyeOfhWWT2Q9YZWnYgaG9jdcebVosZIuqf5me0x7vf5ufFvrLO-ktUYwvsM6L3Q/exec";
 const SECRET_TOKEN = "unitn_mario_2027";
-const STORAGE_KEY = "unitn_exam_hub_cache_v1";
+const STORAGE_KEY = "unitn_exam_hub_cache_v2";
 
 let state = {
   exams: [],
@@ -101,7 +101,6 @@ async function fetchLiveData() {
 }
 
 async function toggleTopic(subject, row, col, newState) {
-  // Aggiornamento ottimistico immediato nella UI
   const item = (state.syllabus[subject] || []).find(t => t.row === row && t.col === col);
   if (!item) return;
   item.done = newState;
@@ -120,7 +119,6 @@ async function toggleTopic(subject, row, col, newState) {
     const now = new Date().toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" });
     setStatus(`Salvato sul foglio alle ${now}`, "ok");
   } catch (err) {
-    // Ripristina in caso di errore di rete
     item.done = !newState;
     renderProgress();
     renderChecklist();
@@ -136,43 +134,54 @@ function renderAll() {
   renderAllDates();
 }
 
-function daysUntil(dateStr) {
+function parseAnyDate(dateStr) {
   if (!dateStr) return null;
-  const target = new Date(dateStr + "T00:00:00");
+  const s = String(dateStr).trim();
+
+  // Formato ISO YYYY-MM-DD
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) {
+    const [y, m, d] = s.split("-").map(Number);
+    return new Date(y, m - 1, d);
+  }
+
+  // Formato italiano DD/MM/YYYY
+  const itMatch = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+  if (itMatch) {
+    return new Date(Number(itMatch[3]), Number(itMatch[2]) - 1, Number(itMatch[1]));
+  }
+
+  // Qualsiasi altra stringa Date JS (es. "Wed Feb 10 2027...")
+  const parsed = new Date(s);
+  if (!isNaN(parsed.getTime())) {
+    return new Date(parsed.getFullYear(), parsed.getMonth(), parsed.getDate());
+  }
+  return null;
+}
+
+function daysUntil(dateStr) {
+  const target = parseAnyDate(dateStr);
+  if (!target) return 9999;
   const today = new Date();
   today.setHours(0, 0, 0, 0);
-  return Math.ceil((target - today) / (1000 * 60 * 60 * 24));
+  return Math.round((target - today) / (1000 * 60 * 60 * 24));
 }
 
 function formatItDate(dateStr) {
-  if (!dateStr) return "-";
-  const s = String(dateStr).trim();
-
-  // Converte YYYY-MM-DD in un oggetto Date locale evitando sfasamenti di fuso orario
-  let parsed;
-  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) {
-    const [y, m, d] = s.split("-").map(Number);
-    parsed = new Date(y, m - 1, d);
-  } else {
-    parsed = new Date(s);
-  }
-
-  if (!isNaN(parsed.getTime())) {
-    const giorno = parsed.toLocaleDateString("it-IT", { weekday: "short" });
-    const data = parsed.toLocaleDateString("it-IT", {
-      day: "2-digit",
-      month: "2-digit",
-      year: "numeric"
-    });
-    return `${giorno.charAt(0).toUpperCase() + giorno.slice(1)} ${data}`;
-  }
-
-  return s;
+  const parsed = parseAnyDate(dateStr);
+  if (!parsed) return dateStr ? String(dateStr) : "-";
+  const giorno = parsed.toLocaleDateString("it-IT", { weekday: "short" });
+  const data = parsed.toLocaleDateString("it-IT", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric"
+  });
+  return `${giorno.charAt(0).toUpperCase() + giorno.slice(1)} ${data}`;
 }
 
 function renderHeroAndExams() {
   if (!state.exams.length) return;
-  const sorted = [...state.exams].sort((a, b) => a.scritto.localeCompare(b.scritto));
+
+  const sorted = [...state.exams].sort((a, b) => daysUntil(a.scritto) - daysUntil(b.scritto));
   const next = sorted.find(e => daysUntil(e.scritto) >= 0) || sorted[0];
   const dLeft = Math.max(0, daysUntil(next.scritto));
   const meta = SUBJECT_META[next.materia] || { color: "#38bdf8" };
@@ -201,14 +210,14 @@ function renderHeroAndExams() {
   `;
 
   document.getElementById("exams-list").innerHTML = sorted.map(ex => {
-    const meta = SUBJECT_META[ex.materia] || { cls: "geo" };
+    const m = SUBJECT_META[ex.materia] || { cls: "geo" };
     const left = daysUntil(ex.scritto);
     const oraleHtml = ex.note.toLowerCase().includes("solo scritto")
       ? `<span>Orale: <em>Non previsto</em></span>`
       : `<span>Orale: <strong>${formatItDate(ex.orale)}</strong></span>`;
 
     return `
-      <div class="exam-card ${meta.cls}">
+      <div class="exam-card ${m.cls}">
         <div class="exam-top">
           <span class="exam-name">${ex.materia}</span>
           <span class="badge">-${left} gg</span>
@@ -231,21 +240,29 @@ function renderCalendar() {
   const daysInMonth = new Date(year, month + 1, 0).getDate();
   const startOffset = (firstDay.getDay() + 6) % 7; // Lunedì = 0
 
-  // Mappa eventi per giorno
+  const toIso = (val) => {
+    const d = parseAnyDate(val);
+    if (!d) return "";
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  };
+
   const eventsMap = {};
   state.exams.forEach(ex => {
     const meta = SUBJECT_META[ex.materia] || { cls: "geo" };
-    if (ex.scritto) {
-      eventsMap[ex.scritto] = eventsMap[ex.scritto] || [];
-      eventsMap[ex.scritto].push({ cls: meta.cls, label: `Scritto ${ex.materia}` });
+    const scrIso = toIso(ex.scritto);
+    const oraIso = toIso(ex.orale);
+    if (scrIso) {
+      eventsMap[scrIso] = eventsMap[scrIso] || [];
+      eventsMap[scrIso].push({ cls: meta.cls, label: `Scritto ${ex.materia}` });
     }
-    if (ex.orale && !ex.note.toLowerCase().includes("solo scritto")) {
-      eventsMap[ex.orale] = eventsMap[ex.orale] || [];
-      eventsMap[ex.orale].push({ cls: meta.cls, label: `Orale ${ex.materia}` });
+    if (oraIso && !ex.note.toLowerCase().includes("solo scritto")) {
+      eventsMap[oraIso] = eventsMap[oraIso] || [];
+      eventsMap[oraIso].push({ cls: meta.cls, label: `Orale ${ex.materia}` });
     }
   });
 
-  const todayStr = new Date().toISOString().slice(0, 10);
+  const now = new Date();
+  const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
   let html = "";
   for (let i = 0; i < startOffset; i++) html += `<div class="day-cell empty"></div>`;
 
@@ -307,7 +324,6 @@ function renderChecklist() {
   const items = state.syllabus[state.activeSubject] || [];
   const container = document.getElementById("checklist-container");
 
-  // Raggruppa per settimana di scadenza
   const grouped = {};
   items.forEach(item => {
     const w = item.week || "Altro";
