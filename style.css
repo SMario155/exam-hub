@@ -263,3 +263,101 @@ main { padding: 16px; max-width: 600px; margin: 0 auto; }
 }
 .nav-btn.active { color: var(--geo); }
 .nav-icon { font-size: 1.2rem; }
+/* Selettore settimane scorrevole */
+.week-selector-wrap {
+  margin-bottom: 14px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.week-selector-wrap::-webkit-scrollbar { display: none; }
+.week-pills {
+  display: flex;
+  gap: 8px;
+  width: max-content;
+}
+.week-pills .pill {
+  flex: 0 0 auto;
+  padding: 8px 13px;
+  white-space: nowrap;
+}
+.week-pills .pill.current-week {
+  border-color: rgba(56, 189, 248, 0.45);
+}
+
+/* Intestazione materia dentro la settimana */
+.subject-block {
+  margin-bottom: 16px;
+}
+.subject-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.82rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  padding: 6px 10px;
+  margin: 12px 0 8px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.03);
+  border-left: 3px solid var(--geo);
+}
+.subject-header.geo { border-left-color: var(--geo); color: var(--geo); }
+.subject-header.fis { border-left-color: var(--fis); color: var(--fis); }
+.subject-header.ana { border-left-color: var(--ana); color: var(--ana); }
+.subject-count {
+  font-size: 0.74rem;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.empty-week-box {
+  background: var(--surface);
+  border: 1px dashed var(--border);
+  border-radius: 14px;
+  padding: 18px;
+  text-align: center;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+/* Sezione Arretrati */
+.backlog-section {
+  margin-top: 26px;
+  padding-top: 18px;
+  border-top: 1px solid rgba(244, 63, 94, 0.25);
+}
+.backlog-section.hidden { display: none; }
+.backlog-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+.backlog-title {
+  font-size: 0.92rem;
+  font-weight: 700;
+  color: #fb7185;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.backlog-badge {
+  background: rgba(244, 63, 94, 0.16);
+  color: #fb7185;
+  border: 1px solid rgba(244, 63, 94, 0.35);
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 99px;
+}
+.backlog-week-tag {
+  display: inline-block;
+  font-size: 0.68rem;
+  color: var(--muted);
+  background: var(--surface-2);
+  padding: 1px 6px;
+  border-radius: 5px;
+  margin-bottom: 4px;
+  margin-right: 4px;
+}

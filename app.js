@@ -1,14 +1,16 @@
 ﻿const API_URL = "https://script.google.com/macros/s/AKfycbx0hdiVyeOfhWWT2Q9YZWnYgaG9jdcebVosZIuqf5me0x7vf5ufFvrLO-ktUYwvsM6L3Q/exec";
 const SECRET_TOKEN = "unitn_mario_2027";
-const STORAGE_KEY = "unitn_exam_hub_cache_v3";
+const STORAGE_KEY = "unitn_exam_hub_cache_v4";
 
 let state = {
   exams: [],
   allDates: [],
   syllabus: {},
-  currentMonth: "2026-11", // Dicembre 2026 (mesi JS 0-indexed: 11 = Dicembre)
-  activeSubject: "Geometria I"
+  currentMonth: "2026-11",
+  activeWeek: null // Impostata automaticamente alla settimana corrente al primo caricamento
 };
+
+const SUBJECT_ORDER = ["Geometria I", "Fisica Generale I", "Analisi Matematica I"];
 
 const SUBJECT_META = {
   "Geometria I": { cls: "geo", color: "#38bdf8", short: "Geometria" },
@@ -43,15 +45,6 @@ function setupListeners() {
       btn.classList.add("active");
       state.currentMonth = btn.dataset.month;
       renderCalendar();
-    });
-  });
-
-  document.querySelectorAll("#subject-filters .pill").forEach(btn => {
-    btn.addEventListener("click", () => {
-      document.querySelectorAll("#subject-filters .pill").forEach(b => b.classList.remove("active"));
-      btn.classList.add("active");
-      state.activeSubject = btn.dataset.subj;
-      renderChecklist();
     });
   });
 }
@@ -106,7 +99,7 @@ async function toggleTopic(subject, row, col, newState) {
   item.done = newState;
   localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
   renderProgress();
-  renderChecklist();
+  renderStudyView();
   setStatus("Salvataggio su Google Sheets...", "syncing");
 
   try {
@@ -121,7 +114,7 @@ async function toggleTopic(subject, row, col, newState) {
   } catch (err) {
     item.done = !newState;
     renderProgress();
-    renderChecklist();
+    renderStudyView();
     setStatus("Errore salvataggio: controlla connessione", "");
   }
 }
@@ -130,7 +123,7 @@ function renderAll() {
   renderHeroAndExams();
   renderCalendar();
   renderProgress();
-  renderChecklist();
+  renderStudyView();
   renderAllDates();
 }
 
@@ -153,6 +146,18 @@ function parseAnyDate(dateStr) {
     return new Date(parsed.getFullYear(), parsed.getMonth(), parsed.getDate());
   }
   return null;
+}
+
+// Trasforma "07/12 - 13/12" in { start: Date, end: Date } per ordinamento e confronto con oggi
+function parseWeekRange(weekStr) {
+  const match = String(weekStr || "").match(/^(\d{1,2})\/(\d{1,2})\s*-\s*(\d{1,2})\/(\d{1,2})$/);
+  if (!match) return null;
+  const [, d1, m1, d2, m2] = match.map(Number);
+  const y1 = m1 >= 9 ? 2026 : 2027;
+  const y2 = m2 >= 9 ? 2026 : 2027;
+  const start = new Date(y1, m1 - 1, d1, 0, 0, 0);
+  const end = new Date(y2, m2 - 1, d2, 23, 59, 59);
+  return { start, end };
 }
 
 function daysUntil(dateStr) {
@@ -244,7 +249,7 @@ function renderCalendar() {
   const month = Number(monthStr);
   const firstDay = new Date(year, month, 1);
   const daysInMonth = new Date(year, month + 1, 0).getDate();
-  const startOffset = (firstDay.getDay() + 6) % 7; // Lunedì = 0
+  const startOffset = (firstDay.getDay() + 6) % 7;
 
   const toIso = (val) => {
     const d = parseAnyDate(val);
@@ -308,7 +313,7 @@ function renderCalendar() {
 
 function renderProgress() {
   const container = document.getElementById("progress-overview");
-  container.innerHTML = Object.keys(SUBJECT_META).map(subj => {
+  container.innerHTML = SUBJECT_ORDER.map(subj => {
     const items = state.syllabus[subj] || [];
     const done = items.filter(i => i.done).length;
     const pct = items.length ? Math.round((done / items.length) * 100) : 0;
@@ -326,34 +331,163 @@ function renderProgress() {
   }).join("");
 }
 
-function renderChecklist() {
-  const items = state.syllabus[state.activeSubject] || [];
-  const container = document.getElementById("checklist-container");
+function getAllWeeksSorted() {
+  const weekSet = new Set();
+  Object.values(state.syllabus).forEach(list => {
+    (list || []).forEach(item => {
+      if (item.week) weekSet.add(item.week);
+    });
+  });
+  return Array.from(weekSet).sort((a, b) => {
+    const ra = parseWeekRange(a);
+    const rb = parseWeekRange(b);
+    if (!ra || !rb) return a.localeCompare(b);
+    return ra.start - rb.start;
+  });
+}
 
-  const grouped = {};
-  items.forEach(item => {
-    const w = item.week || "Altro";
-    grouped[w] = grouped[w] || [];
-    grouped[w].push(item);
+function detectCurrentWeek(weeks) {
+  if (!weeks.length) return "ALL";
+  const now = new Date();
+  // 1. Cerca la settimana che contiene la data odierna
+  const active = weeks.find(w => {
+    const r = parseWeekRange(w);
+    return r && now >= r.start && now <= r.end;
+  });
+  if (active) return active;
+
+  // 2. Se oggi è prima dell'inizio del piano, seleziona la prima settimana futura
+  const upcoming = weeks.find(w => {
+    const r = parseWeekRange(w);
+    return r && r.start >= now;
+  });
+  return upcoming || weeks[weeks.length - 1];
+}
+
+function renderTopicCard(subj, item, showWeekBadge = false) {
+  const isMissing = item.topic.startsWith("[Materiale mancante]");
+  const cleanText = item.topic.replace("[Materiale mancante]", "").trim();
+  return `
+    <div class="topic-item ${item.done ? "done" : ""}" onclick="toggleTopic('${subj}', ${item.row}, '${item.col}', ${!item.done})">
+      <div class="checkbox">${item.done ? "✓" : ""}</div>
+      <div>
+        ${showWeekBadge ? `<span class="backlog-week-tag">Sett. ${item.week}</span>` : ""}
+        ${isMissing ? `<span class="tag-missing">Materiale mancante</span>` : ""}
+        ${(showWeekBadge || isMissing) ? "<br>" : ""}
+        <span class="topic-text">${cleanText}</span>
+      </div>
+    </div>
+  `;
+}
+
+function renderStudyView() {
+  const weeks = getAllWeeksSorted();
+  const currentWeek = detectCurrentWeek(weeks);
+  if (!state.activeWeek || (state.activeWeek !== "ALL" && !weeks.includes(state.activeWeek))) {
+    state.activeWeek = currentWeek;
+  }
+
+  // 1. Render barra settimane
+  const filtersEl = document.getElementById("week-filters");
+  const pillsHtml = weeks.map(w => {
+    const isActive = state.activeWeek === w ? "active" : "";
+    const isCurrent = w === currentWeek ? "current-week" : "";
+    return `<button class="pill ${isActive} ${isCurrent}" data-week="${w}">${w}</button>`;
+  }).join("") + `<button class="pill ${state.activeWeek === "ALL" ? "active" : ""}" data-week="ALL">Tutte</button>`;
+
+  filtersEl.innerHTML = pillsHtml;
+  filtersEl.querySelectorAll(".pill").forEach(btn => {
+    btn.addEventListener("click", () => {
+      state.activeWeek = btn.dataset.week;
+      renderStudyView();
+    });
   });
 
-  container.innerHTML = Object.entries(grouped).map(([week, list]) => {
-    const rowsHtml = list.map(item => {
-      const isMissing = item.topic.startsWith("[Materiale mancante]");
-      const cleanText = item.topic.replace("[Materiale mancante]", "").trim();
-      return `
-        <div class="topic-item ${item.done ? "done" : ""}" onclick="toggleTopic('${state.activeSubject}', ${item.row}, '${item.col}', ${!item.done})">
-          <div class="checkbox">${item.done ? "✓" : ""}</div>
-          <div>
-            ${isMissing ? `<span class="tag-missing">Materiale mancante</span><br>` : ""}
-            <span class="topic-text">${cleanText}</span>
+  // Centra automaticamente la pill attiva
+  const activeBtn = filtersEl.querySelector(".pill.active");
+  if (activeBtn) {
+    activeBtn.scrollIntoView({ behavior: "smooth", inline: "center", block: "nearest" });
+  }
+
+  // 2. Render argomenti della settimana selezionata raggruppati per MATERIA
+  const container = document.getElementById("checklist-container");
+  let mainHtml = "";
+  let totalItemsInWeek = 0;
+
+  SUBJECT_ORDER.forEach(subj => {
+    const meta = SUBJECT_META[subj] || { cls: "geo" };
+    const allSubjItems = state.syllabus[subj] || [];
+    const filtered = state.activeWeek === "ALL"
+      ? allSubjItems
+      : allSubjItems.filter(it => it.week === state.activeWeek);
+
+    if (!filtered.length) return;
+    totalItemsInWeek += filtered.length;
+    const doneCount = filtered.filter(it => it.done).length;
+
+    mainHtml += `
+      <div class="subject-block">
+        <div class="subject-header ${meta.cls}">
+          <span>${subj}</span>
+          <span class="subject-count">${doneCount}/${filtered.length}</span>
+        </div>
+        ${filtered.map(it => renderTopicCard(subj, it, state.activeWeek === "ALL")).join("")}
+      </div>
+    `;
+  });
+
+  container.innerHTML = totalItemsInWeek > 0
+    ? mainHtml
+    : `<div class="empty-week-box">Nessun argomento pianificato per questa settimana.</div>`;
+
+  // 3. Render sezione ARRETRATI (argomenti non completati delle settimane precedenti)
+  const backlogEl = document.getElementById("backlog-container");
+  if (state.activeWeek === "ALL") {
+    backlogEl.classList.add("hidden");
+    backlogEl.innerHTML = "";
+    return;
+  }
+
+  const activeIdx = weeks.indexOf(state.activeWeek);
+  const previousWeeks = activeIdx > 0 ? new Set(weeks.slice(0, activeIdx)) : new Set();
+
+  let backlogHtml = "";
+  let backlogCount = 0;
+
+  if (previousWeeks.size > 0) {
+    SUBJECT_ORDER.forEach(subj => {
+      const meta = SUBJECT_META[subj] || { cls: "geo" };
+      const overdue = (state.syllabus[subj] || []).filter(
+        it => !it.done && previousWeeks.has(it.week)
+      );
+      if (!overdue.length) return;
+      backlogCount += overdue.length;
+
+      backlogHtml += `
+        <div class="subject-block">
+          <div class="subject-header ${meta.cls}">
+            <span>${subj}</span>
+            <span class="subject-count">${overdue.length} da recuperare</span>
           </div>
+          ${overdue.map(it => renderTopicCard(subj, it, true)).join("")}
         </div>
       `;
-    }).join("");
+    });
+  }
 
-    return `<div class="week-group-title">Settimana ${week}</div>${rowsHtml}`;
-  }).join("");
+  if (backlogCount > 0) {
+    backlogEl.classList.remove("hidden");
+    backlogEl.innerHTML = `
+      <div class="backlog-header">
+        <span class="backlog-title">⚠️ Arretrati da recuperare</span>
+        <span class="backlog-badge">${backlogCount}</span>
+      </div>
+      ${backlogHtml}
+    `;
+  } else {
+    backlogEl.classList.add("hidden");
+    backlogEl.innerHTML = "";
+  }
 }
 
 function renderAllDates() {
