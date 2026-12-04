@@ -1,6 +1,6 @@
 ﻿const API_URL = "https://script.google.com/macros/s/AKfycbx0hdiVyeOfhWWT2Q9YZWnYgaG9jdcebVosZIuqf5me0x7vf5ufFvrLO-ktUYwvsM6L3Q/exec";
 const SECRET_TOKEN = "unitn_mario_2027";
-const STORAGE_KEY = "unitn_exam_hub_cache_v2";
+const STORAGE_KEY = "unitn_exam_hub_cache_v3";
 
 let state = {
   exams: [],
@@ -138,19 +138,16 @@ function parseAnyDate(dateStr) {
   if (!dateStr) return null;
   const s = String(dateStr).trim();
 
-  // Formato ISO YYYY-MM-DD
   if (/^\d{4}-\d{2}-\d{2}$/.test(s)) {
     const [y, m, d] = s.split("-").map(Number);
     return new Date(y, m - 1, d);
   }
 
-  // Formato italiano DD/MM/YYYY
   const itMatch = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
   if (itMatch) {
     return new Date(Number(itMatch[3]), Number(itMatch[2]) - 1, Number(itMatch[1]));
   }
 
-  // Qualsiasi altra stringa Date JS (es. "Wed Feb 10 2027...")
   const parsed = new Date(s);
   if (!isNaN(parsed.getTime())) {
     return new Date(parsed.getFullYear(), parsed.getMonth(), parsed.getDate());
@@ -178,6 +175,15 @@ function formatItDate(dateStr) {
   return `${giorno.charAt(0).toUpperCase() + giorno.slice(1)} ${data}`;
 }
 
+function getAppelloLabel(exam) {
+  const s = String(exam.appello || "").trim();
+  if (/^\d+°/i.test(s)) return s;
+  const sameSubj = state.allDates.filter(d => d.materia === exam.materia);
+  const idx = sameSubj.findIndex(d => d.scritto === exam.scritto);
+  if (idx !== -1) return `${idx + 1}° Appello`;
+  return "1° Appello";
+}
+
 function renderHeroAndExams() {
   if (!state.exams.length) return;
 
@@ -194,7 +200,7 @@ function renderHeroAndExams() {
   heroEl.innerHTML = `
     <div class="hero-top">
       <div>
-        <span class="hero-badge">Prossimo Scritto • ${next.appello}</span>
+        <span class="hero-badge">Prossimo Scritto • ${getAppelloLabel(next)}</span>
         <div class="hero-title">${next.materia}</div>
         <div class="hero-sub">Data prova: <strong>${formatItDate(next.scritto)}</strong></div>
       </div>
